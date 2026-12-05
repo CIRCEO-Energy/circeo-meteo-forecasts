@@ -1,10 +1,12 @@
 # Real-time chain (code: CIRCEO-Energy/circeo-meteo, meteo/live.py): the latest ECMWF AIFS run as soon as it is
-# complete (00/06/12/18 UTC; complete ~6 h after the run, checked at +6 h 25), u10/v10 0-240 h, archive box and grid, to the release
-# ecmwf-aifs-live with latest.json; the last 12 runs are kept. Optionally the latest AIFS-ENS run (00/12 UTC).
+# complete (00/06/12/18 UTC; ECMWF publishes it 5 h 20 - 5 h 30 after the run time), u10/v10 0-240 h, archive box and
+# grid, to the release ecmwf-aifs-live with latest.json; the last 12 runs are kept. Optionally the latest AIFS-ENS run.
+# Checked every 30 min: GitHub skips or delays many scheduled runs (12/2026: 1 to 2 runs a day out of 4 started, 1.5 to
+# 3 h late), and a check that finds no newer run than the published one stops after the probes (~1-2 min).
 name: live
 on:
   schedule:
-    - cron: '25 0,6,12,18 * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
     inputs:
       ens: {description: 'also the latest AIFS-ENS run (50 members)', type: boolean, default: false}
@@ -23,8 +25,16 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12', cache: pip}
       - run: pip install -r requirements.txt
+      - name: run already published
+        id: known
+        run: |
+          init=$(gh release download "$TAG" -R "$REPO" -p latest.json -O - 2>/dev/null | jq -r '.aifs.init // empty' || true)
+          echo "init=$(echo "$init" | tr -d -- '-:TZ' | cut -c1-10)" >> "$GITHUB_OUTPUT"
+          echo "published: ${init:-none}"
       - name: latest run
-        run: python -m meteo.live --out live --max-step ${{ inputs.max_step || '240' }} ${{ inputs.ens && '--ens' || '' }}
+        run: |
+          python -m meteo.live --out live --max-step ${{ inputs.max_step || '240' }} ${{ inputs.ens && '--ens' || '' }} \
+            ${{ (github.event_name == 'schedule' && steps.known.outputs.init) && format('--known-init {0}', steps.known.outputs.init) || '' }}
       - name: publish and prune
         run: |
           gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$REPO" --title "$TAG" \
