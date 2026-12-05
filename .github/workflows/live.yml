@@ -28,7 +28,7 @@ jobs:
       - name: run already published
         id: known
         run: |
-          init=$(gh release download "$TAG" -R "$REPO" -p latest.json -O - 2>/dev/null | jq -r '.aifs.init // empty' || true)
+          init=$(curl -sfL "https://github.com/$REPO/releases/download/$TAG/latest.json" | jq -r '.aifs.init // empty' || true)
           echo "init=$(echo "$init" | tr -d -- '-:TZ' | cut -c1-10)" >> "$GITHUB_OUTPUT"
           echo "published: ${init:-none}"
       - name: latest run
