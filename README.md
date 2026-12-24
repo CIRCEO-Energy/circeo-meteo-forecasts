@@ -7,4 +7,5 @@ the procedure: [CIRCEO-Energy/circeo-meteo](https://github.com/CIRCEO-Energy/cir
 Truth data (ERA5, GLORYS12) live in that repository's Releases.
 
 Workflows (they check out the circeo-meteo code): `build` (historical extraction), `daily`
-(prospective archive, 09:17 UTC), `verify` (full-resolution ensemble statistics vs ERA5).
+(prospective archive, 09:17 UTC), `verify` (full-resolution ensemble statistics vs ERA5), `live` (latest ECMWF AIFS run every 6 h, release
+`ecmwf-aifs-live`), `live-hres` (latest ECMWF IFS HRES 00/12 UTC run, 0-72 h every 3 h, release `ecmwf-hres-live`).

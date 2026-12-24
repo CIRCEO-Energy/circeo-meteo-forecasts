@@ -1,0 +1,43 @@
+# Real-time chain, IFS HRES (code: CIRCEO-Energy/circeo-meteo, meteo/live.py --product hres): the latest ECMWF IFS
+# HRES 00/12 UTC run as soon as it is complete (ECMWF publishes it about 7 h after the run time), u10/v10 every 3 h
+# from 0 to 72 h, same box, grid and layout as ecmwf-aifs-live, to the release ecmwf-hres-live with latest.json; the
+# last 4 runs are kept. HORIZON adds half of its 3-hourly detail between the 6-hourly AIFS steps over the first day of
+# the plan (S13). Checked every 30 min in the hours after each run (GitHub delays many scheduled runs); a check that
+# finds no newer run than the published one stops after the probes (~1-2 min).
+name: live-hres
+on:
+  schedule:
+    - cron: '22,52 7-12,19-23 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: {group: live-hres, cancel-in-progress: false}
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: {GH_TOKEN: '${{ github.token }}', REPO: '${{ github.repository }}', TAG: ecmwf-hres-live}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: CIRCEO-Energy/circeo-meteo}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: pip}
+      - run: pip install -r requirements.txt
+      - name: run already published
+        id: known
+        run: |
+          init=$(curl -sfL "https://github.com/$REPO/releases/download/$TAG/latest.json" | jq -r '.hres.init // empty' || true)
+          echo "init=$(echo "$init" | tr -d -- '-:TZ' | cut -c1-10)" >> "$GITHUB_OUTPUT"
+          echo "published: ${init:-none}"
+      - name: latest run
+        run: |
+          python -m meteo.live --product hres --out live \
+            ${{ (github.event_name == 'schedule' && steps.known.outputs.init) && format('--known-init {0}', steps.known.outputs.init) || '' }}
+      - name: publish and prune
+        run: |
+          gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$REPO" --title "$TAG" \
+            --notes "Latest ECMWF IFS HRES 00/12 UTC runs (u10/v10, 0-72 h every 3 h) for real-time routing, ECMWF open data CC-BY-4.0. latest.json names the newest file. Rolling: the last 4 runs are kept."
+          ls live/*.nc >/dev/null 2>&1 || { echo "no new run"; exit 0; }
+          gh release upload "$TAG" -R "$REPO" --clobber live/*.nc live/latest.json
+          gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | select(.name|endswith(".nc")) | [.created_at,.id,.name] | @tsv' \
+            | sort -r | awk 'NR>4 {print $2}' | while read id; do gh api -X DELETE "repos/$REPO/releases/assets/$id"; done
